@@ -1,63 +1,76 @@
 (() => {
-  const D = window.SHOP, $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)], reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const el = (tag, props = {}, ...kids) => { const n = document.createElement(tag); for (const [k, v] of Object.entries(props)) k in n && !k.includes('-') ? (n[k] = v) : n.setAttribute(k, v); n.append(...kids.filter((k) => k != null)); return n; };
-  const wa = (text) => `https://wa.me/${D.whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(text)}`, rupees = (n) => '₹' + Math.round(n).toLocaleString('en-IN');
-  const clamp = (v) => Math.min(1, Math.max(0, v)), pic = (d) => `images/${d.model}-${d.colour}-${d.stone}.webp`;
-  if (!D.isConcept) $('#concept').remove();
+  const D = window.SHOP, $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)], root = document.documentElement;
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches, clamp = (v) => Math.min(1, Math.max(0, v)), rupees = (n) => '₹' + n.toLocaleString('en-IN');
+  const wa = (text) => `https://wa.me/${D.whatsapp.replace(/\D/g, '')}?text=${encodeURIComponent(text)}`, icon = (n) => `<svg class="i" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+  const COLOURS = ['#a8104f', '#00574f', '#d9480f', '#5b1a6e']; D.designs.forEach((d, i) => { d.id = i; d.c = COLOURS[i % 4]; });
+  if (reduced) root.classList.add('calm');
+  $$('[data-wa]').forEach((a) => { a.href = wa(a.dataset.wa); a.target = '_blank'; a.rel = 'noopener'; });
+  const R = D.rate; $('#rate').innerHTML = `<span>Gold rate per gram, sample from ${R.date}</span><strong>24K ${rupees(R.gold24)}</strong><strong>22K ${rupees(R.gold22)}</strong><strong>Silver ${rupees(R.silver)}</strong>`;
 
-  const top = $('#top'), menu = $('.menu'), setMenu = (o) => { top.classList.toggle('open', o); menu.setAttribute('aria-expanded', o); menu.textContent = o ? 'Close' : 'Menu'; };
-  menu.onclick = () => setMenu(!top.classList.contains('open')); $$('nav a').forEach((a) => a.addEventListener('click', () => setMenu(false)));
-  addEventListener('keydown', (e) => { if (e.key === 'Escape' && top.classList.contains('open')) { setMenu(false); menu.focus(); } });
+  /* ---- Shop: search, budget, type and saved ---- */
+  let saved = new Set(); try { saved = new Set(JSON.parse(localStorage.getItem('saved-designs')) || []); } catch { /* private mode */ }
+  const f = { budget: -1, type: '', q: '', saved: false }, grid = $('#grid'), q = $('#q');
+  $('#budgets').innerHTML = ['All', ...D.budgets].map((n, i) => `<button type="button" data-b="${i - 1}">${n}</button>`).join('');
+  $('#kinds').innerHTML = ['Everything', ...D.types.map((t) => t.name)].map((n, i) => `<button type="button" data-t="${i ? n : ''}">${n}</button>`).join('');
+  $('.arches').innerHTML = D.types.map((t, i) => `<button type="button" class="arch${t.dark ? ' dark' : ''}" data-type="${t.name}" style="--fill:${t.arch};--lean:${i % 2 ? -24 : 24}deg"><svg aria-hidden="true"><use href="#arch"/></svg><img src="images/${t.image}.webp" alt="" loading="lazy"><span>${t.name}</span></button>`).join('');
+  grid.innerHTML = D.designs.map((d) => `<article class="card" data-id="${d.id}"><button type="button" class="open" aria-label="Open ${d.name}, ${d.metal}"><span class="pic dots" style="--c:${d.c}"><img src="images/${d.image}.webp" alt="" loading="lazy"></span><span class="txt"><h3>${d.name}</h3><small>${d.metal}</small></span></button><button type="button" class="heart" aria-label="Save ${d.name}">${icon('heart')}</button></article>`).join('');
+  const cards = $$('.card');
+  function show() {
+    const words = f.q.toLowerCase().split(/[\s-]+/).filter(Boolean).map((w) => (w.length > 3 ? w.replace(/s$/, '') : w));
+    let n = 0;
+    D.designs.forEach((d, i) => { const text = ` ${d.name} ${d.type} ${d.metal} ${d.stone} ${d.words}`.toLowerCase().replace(/-/g, ' '), ok = (f.budget < 0 || d.budget === f.budget) && (!f.type || d.type === f.type) && (!f.saved || saved.has(d.name)) && words.every((w) => text.includes(' ' + w)); cards[i].hidden = !ok; n += ok; });
+    $$('#budgets button').forEach((b) => b.setAttribute('aria-pressed', +b.dataset.b === f.budget)); $$('#kinds button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.t === f.type));
+    const busy = f.budget >= 0 || f.type || f.q || f.saved, what = `${n} ${f.saved ? 'saved ' : ''}${n === 1 ? 'design' : 'designs'}${f.q ? ` for “${f.q.replace(/[<>&]/g, '')}”` : ''}`;
+    $('#count').innerHTML = (n ? what : f.saved && !saved.size ? 'Nothing saved yet. Tap the heart on a design to keep it here.' : 'No design matches. Try another budget or type.') + (busy ? ' <button type="button">Show everything</button>' : '');
+    $('#saved').setAttribute('aria-pressed', f.saved);
+  }
+  function hearts() {
+    cards.forEach((c, i) => $('.heart', c).setAttribute('aria-pressed', saved.has(D.designs[i].name))); $$('#saved span, #saved2 span').forEach((s) => { s.textContent = saved.size ? `Saved (${saved.size})` : 'Saved'; });
+    if (now) { const on = saved.has(now.name); $('#box-save').setAttribute('aria-pressed', on); $('#box-save span').textContent = on ? 'Saved' : 'Save this design'; }
+  }
+  const keep = (d) => { saved.has(d.name) ? saved.delete(d.name) : saved.add(d.name); try { localStorage.setItem('saved-designs', JSON.stringify([...saved])); } catch { /* private mode */ } hearts(); if (f.saved) show(); };
+  const toShop = () => scrollTo(0, $('#shop').getBoundingClientRect().top + scrollY - $('#top').offsetHeight), only = (o) => { Object.assign(f, { budget: -1, type: '', q: '', saved: false }, o); q.value = f.q; show(); };
+  $('#budgets').onclick = (e) => { const b = e.target.closest('button'); if (b) { f.budget = +b.dataset.b; show(); } };
+  $('#kinds').onclick = (e) => { const b = e.target.closest('button'); if (b) { f.type = b.dataset.t; show(); } };
+  $('#count').onclick = (e) => { if (e.target.closest('button')) { only({}); $('#budgets button').focus({ preventScroll: true }); } };
+  q.oninput = () => { Object.assign(f, { q: q.value.trim(), saved: false }); show(); if (f.q) { const r = $('#shop').getBoundingClientRect(); if (Math.abs(r.top - $('#top').offsetHeight) > 40) toShop(); } };
+  $('.search').onsubmit = (e) => { e.preventDefault(); toShop(); q.blur(); };
+  for (const b of [$('#saved'), $('#saved2')]) b.onclick = () => { only({ saved: b.id === 'saved2' || !f.saved }); toShop(); };
+  document.addEventListener('click', (e) => { const t = e.target.closest('[data-type]'); if (t) { e.preventDefault(); only({ type: t.dataset.type }); toShop(); } });
 
-  /* One copy of the 3D file, loaded after the words */
-  let engine = null; const load = () => (engine ??= new Promise((yes, no) => { const s = el('script', { src: 'scene.js', onload: () => yes(window.HappyScene), onerror: no }); requestAnimationFrame(() => setTimeout(() => document.body.append(s))); }));
-  const nearby = (n, fn) => { const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) { io.disconnect(); fn(); } }, { rootMargin: '500px' }); io.observe(n); };
-  const failed = (host) => (e) => { console.warn('3D unavailable, showing pictures.', e); host.classList.add('no-3d'); };
+  /* ---- 3D: loaded once, right after the page ---- */
+  let lib; const load = () => (lib ??= new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'scene.js?v=2'; s.onload = () => ok(window.HappyScene); s.onerror = no; document.head.append(s); }));
 
-  /* The smile */
-  const stage = $('#stage'), says = $$('.say'); let face = null, look = 0;
-  const follow = () => { if (stage.classList.contains('no-3d')) return; const r = stage.getBoundingClientRect(), t = clamp((top.offsetHeight - r.top) / (r.height - innerHeight)), i = Math.min(3, Math.floor(t * 4 + 0.02)); if (i === look) return; look = i; stage.dataset.look = i; says.forEach((s, n) => s.classList.toggle('on', n === i)); face?.look(i); };
-  let waiting = false; const onScroll = () => { if (!waiting) { waiting = true; requestAnimationFrame(() => { waiting = false; follow(); }); } }; addEventListener('scroll', onScroll, { passive: true }); addEventListener('resize', onScroll);
-  load().then((S) => { face = S.smile({ canvas: $('canvas', stage), reduced }); face.touch($('.view')); face.look(look); stage.classList.add('live'); }).catch(failed(stage)); follow();
+  /* ---- Product window ---- */
+  const box = $('#box'), room = $('.room'); let now = null, viewer = null;
+  function open(d) {
+    now = d; $('#box-name').textContent = d.name; $('#box-metal').textContent = d.metal; $('#box-budget').textContent = `Budget: ${D.budgets[d.budget]}`; $('img', room).src = `images/${d.image}.webp`; $('img', room).alt = d.name; room.style.setProperty('--c', d.c);
+    const a = $('#box-ask'); a.href = wa(`Hello, what is today's price for the ${d.name} (${d.metal})?`); a.target = '_blank'; a.rel = 'noopener'; hearts(); box.showModal(); let c;
+    load().then((S) => { if (viewer) return viewer.show(d.model, d.colour, d.stone); c = document.createElement('canvas'); c.tabIndex = 0; c.setAttribute('role', 'img'); c.setAttribute('aria-label', 'This design in 3D. Drag, or use the left and right arrow keys, to turn it.'); room.append(c); viewer = S.create({ canvas: c, mode: 'clear', piece: d.model, metal: d.colour, stone: d.stone, reduced, intro: false, frame: { k: 1.08, spin: 0.35 } }); viewer.draggable(c); room.classList.add('live'); }).catch(() => { c?.remove(); });
+  }
+  grid.onclick = (e) => { const c = e.target.closest('.card'); if (!c) return; const d = D.designs[c.dataset.id]; e.target.closest('.heart') ? keep(d) : open(d); };
+  $('#box-save').onclick = () => keep(now); $('.shut').onclick = () => box.close(); $('#box-visit').onclick = () => box.close(); box.onclick = (e) => { if (e.target === box) box.close(); };
 
-  /* Budget */
-  const tiles = $('#tiles'), bands = $('#bands'); let band = -1, turn = 0;
-  const tile = (d) => { const b = el('button', { type: 'button', 'aria-haspopup': 'dialog' }, el('span', { className: 'pic' }, el('img', { src: pic(d), alt: '', width: 700, height: 700, loading: 'lazy' })), el('b', { textContent: d.name }), el('span', { textContent: d.metal })); b.onclick = () => open(d, b); return el('li', {}, b); };
-  const pick = async (i, quiet) => {
-    if (i === band) return; const dir = i > band ? 1 : -1, mine = ++turn; band = i; $$('button', bands).forEach((b, n) => b.setAttribute('aria-pressed', n === i));
-    const list = D.designs.filter((d) => d.budget === i); if (!quiet) $('#found').textContent = `${list.length} sample designs, ${D.budgets[i]}`;
-    const move = !reduced && !quiet && tiles.animate;
-    if (move) { await Promise.allSettled([...tiles.children].map((n, k) => n.animate([{ transform: 'none', opacity: 1 }, { transform: `translateX(${-dir * 60}%) rotate(${-dir * 6}deg)`, opacity: 0 }], { duration: 220, delay: k * 25, easing: 'ease-in', fill: 'forwards' }).finished)); if (mine !== turn) return; }
-    tiles.replaceChildren(...list.map(tile));
-    if (move) [...tiles.children].forEach((n, k) => n.animate([{ transform: `translateX(${dir * 90}%) rotate(${dir * 9}deg)`, opacity: 0 }, { transform: 'none', opacity: 1 }], { duration: 620, delay: (dir > 0 ? k : 3 - k) * 60, easing: 'cubic-bezier(.2,1.25,.4,1)', fill: 'backwards' }));
-  };
-  bands.append(...D.budgets.map((t, i) => el('button', { type: 'button', textContent: t, onclick: () => pick(i) }))); pick(1, true); $$('[data-budget]').forEach((a) => a.addEventListener('click', () => pick(+a.dataset.budget, true)));
+  /* ---- Showrooms ---- */
+  let at = 0; $('.rooms').innerHTML = D.showrooms.map((s, i) => `<button type="button" data-i="${i}"><b>${s.name}</b><span>${s.address}</span><span>${s.phone}</span><span></span></button>`).join('');
+  const pickRoom = (i) => { at = i; const s = D.showrooms[i]; $$('.rooms button').forEach((b, k) => { b.setAttribute('aria-pressed', k === i); b.lastElementChild.textContent = k === i ? 'Selected' : 'Choose'; }); $('#chosen').textContent = `Showroom chosen: ${s.name}`; Object.assign($('#book'), { href: wa(`Hello, I would like to visit your ${s.name} showroom.`), target: '_blank', rel: 'noopener' }); };
+  $('.rooms').onclick = (e) => { const b = e.target.closest('button'); if (b) pickRoom(+b.dataset.i); };
+  pickRoom(0); show(); hearts();
 
-  /* One design in 3D */
-  const box = $('#look'), room = $('.look-view'); let viewer = null, from = null, canvas = null;
-  const open = (d, button) => {
-    from = button; $('img', room).src = pic(d); $('#look-name').textContent = d.name; $('#look-metal').textContent = d.metal; $('#look-budget').textContent = `Sample budget: ${D.budgets[d.budget]}`; $('.button', box).href = wa(`Hello Happy Gems, I like the ${d.name} (${d.metal}). Can you tell me more?`);
-    room.style.setProperty('--tone', getComputedStyle($('.pic', button)).backgroundColor); box.showModal();
-    load().then((S) => { if (viewer) return viewer.show(d.model, d.colour, d.stone); canvas = el('canvas', { tabIndex: 0, role: 'img', 'aria-label': 'This design in 3D. Drag, or use the left and right arrow keys, to turn it.' }); room.append(canvas); viewer = S.create({ canvas, mode: 'clear', piece: d.model, metal: d.colour, stone: d.stone, reduced, intro: false, frame: { k: 1.05, spin: 0.35 } }); viewer.draggable(canvas); room.classList.add('live'); }).catch((e) => { canvas?.remove(); room.classList.remove('live'); console.warn(e); });
-  };
-  $('.close').onclick = () => box.close(); box.onclick = (e) => { if (e.target === box) box.close(); }; box.onclose = () => from?.focus();
-
-  /* Gold value */
-  const R = D.rate, grams = $('#grams'), worth = $('#worth'); let shown = 0, raf = 0;
-  $('#rates').append(...[['Gold 24K', R.gold24], ['Gold 22K', R.gold22], ['Silver', R.silver]].map(([n, v]) => el('div', {}, el('dt', { textContent: n }), el('dd', { textContent: `${rupees(v)} a gram` }))));
-  $('#rate-note').textContent = R.isSample ? `Sample rates from ${R.date}, not today’s. Ask a showroom for the current rate.` : `Rates updated ${R.date}.`;
-  const weigh = () => { const g = +grams.value, goal = g * R.gold22; $('#grams-text').textContent = `${g} ${g === 1 ? 'gram' : 'grams'}`; grams.setAttribute('aria-valuetext', `${g} grams, ${rupees(goal)}`); $('#coin').style.setProperty('--s', (0.3 + 0.7 * Math.cbrt((g - 1) / 49)).toFixed(3)); cancelAnimationFrame(raf); const run = () => { shown += (goal - shown) * (reduced ? 1 : 0.22); if (Math.abs(goal - shown) < 40) shown = goal; worth.textContent = rupees(shown); if (shown !== goal) raf = requestAnimationFrame(run); }; run(); };
-  grams.oninput = weigh; shown = grams.value * R.gold22; weigh();
-
-  /* Make your own */
-  const maker = $('#maker'), mv = $('.make-view'); let mine = null;
-  const ask = [['type', 'Type', [['pendant', 'Necklace'], ['jhumka', 'Earrings'], ['halo', 'Ring']]], ['karat', 'Gold', [['22K', '22K'], ['18K', '18K']]], ['colour', 'Colour', [['yellow', 'Yellow'], ['rose', 'Rose'], ['white', 'White']]], ['stone', 'Stone', [['emerald', 'Emerald'], ['ruby', 'Ruby'], ['sapphire', 'Sapphire'], ['diamond', 'Diamond']]], ['when', 'For', [['daily wear', 'Daily wear'], ['a party', 'Party'], ['a festival', 'Festival'], ['a wedding', 'Wedding']]]];
-  $('#choices').append(...ask.map(([n, t, o]) => el('fieldset', {}, el('legend', { textContent: t }), el('div', { className: 'opts' }, ...o.map(([v, l], i) => el('label', {}, el('input', { type: 'radio', name: n, value: v, checked: !i }), el('span', { textContent: l })))))));
-  const picked = () => Object.fromEntries(new FormData(maker)), paint = () => { const f = picked(); mine?.show(f.type, f.colour, f.stone); };
-  maker.onchange = (e) => { $('#sent').textContent = ''; if (['type', 'colour', 'stone'].includes(e.target.name)) paint(); };
-  maker.onsubmit = (e) => { e.preventDefault(); const f = picked(), name = (n) => $(`[name=${n}]:checked`, maker).nextSibling.textContent.toLowerCase(), idea = $('#idea').value.trim(); window.open(wa(`Hello Happy Gems, I’d like something made for me:\n\nType: ${name('type')}\nGold: ${f.karat} ${name('colour')}\nStone: ${name('stone')}\nFor: ${f.when}${idea ? '\nIdea: ' + idea : ''}`), '_blank', 'noopener'); $('#sent').textContent = 'Your message is ready in WhatsApp. Press send there to finish.'; };
-  nearby(mv, () => load().then((S) => { const f = picked(), c = $('canvas', mv); mine = S.create({ canvas: c, mode: 'clear', piece: f.type, metal: f.colour, stone: f.stone, reduced, frame: { k: 1.12, spin: 0.35 } }); mine.draggable(c); mv.classList.add('live'); }).catch(failed(mv)));
-
-  /* Showrooms */
-  $('#rooms').append(...D.showrooms.map((r) => el('li', {}, el('h3', { textContent: r.name }), el('p', { textContent: r.since }), el('p', { textContent: r.address }), el('div', {}, ...r.phones.map((n) => el('a', { href: 'tel:' + n.replace(/[^\d+]/g, ''), textContent: n })), el('a', { href: 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent('Happy Gems & Jewellers, ' + r.address), target: '_blank', rel: 'noopener', textContent: 'Directions', 'aria-label': `Directions to ${r.name}` })))));
+  /* ---- Scroll ---- */
+  const walk = $('#walk'), wed = $('#wedding'), says = $$('[data-from]'), arches = $$('.arch'), hello = $('.hello'), holder = $('.arches'); let palace, bangles, queued = false;
+  const through = (el) => { const r = el.getBoundingClientRect(), s = el.firstElementChild, room = r.height - s.offsetHeight; return room > 4 ? clamp((s.getBoundingClientRect().top - r.top) / room) : 0; }, near = (el) => { const r = el.getBoundingClientRect(); return r.bottom > -60 && r.top < innerHeight + 60; };
+  const say = (p) => { for (const s of says) s.classList.toggle('on', p >= +s.dataset.from && p < +s.dataset.to); hello.style.transform = p > 0 && p < 0.2 ? `translateX(${-p * 260}%)` : ''; };
+  function scroll() {
+    queued = false;
+    if (palace) { const on = near(walk); palace.run(on && !document.hidden); if (on || !scroll.was) palace.to(through(walk)); else palace.to(walk.getBoundingClientRect().top > 0 ? 0 : 1); scroll.was = true; }
+    if (bangles) { bangles.run(near(wed) && !document.hidden); bangles.to(through(wed)); }
+    if (!reduced) { const r = holder.getBoundingClientRect(), many = getComputedStyle(holder).gridTemplateColumns.split(' ').length; arches.forEach((a, i) => { const top = r.top + a.offsetTop - holder.offsetTop, v = clamp((innerHeight - top - (i % many) * innerHeight * 0.05) / (innerHeight * 0.42)); a.style.setProperty('--p', (1 - (1 - v) ** 3).toFixed(3)); }); }
+  }
+  const ask = () => { if (!queued) { queued = true; requestAnimationFrame(scroll); } }; addEventListener('scroll', ask, { passive: true }); addEventListener('resize', ask); document.addEventListener('visibilitychange', ask);
+  const flat = (el) => () => { el.classList.add('flat'); root.classList.add('flat'); say(0); scroll(); };
+  say(0); scroll();
+  load().then((S) => { palace = S.palace({ canvas: $('canvas', walk), reduced, onmove: reduced ? undefined : say }); palace.jump(reduced ? 0 : through(walk)); walk.classList.add('live'); scroll(); }).catch(flat(walk));
+  const io = new IntersectionObserver(([e]) => { if (!e.isIntersecting) return; io.disconnect(); load().then((S) => { bangles = S.bangles({ canvas: $('canvas', wed), reduced }); bangles.jump(reduced ? 1 : through(wed)); wed.classList.add('live'); scroll(); }).catch(flat(wed)); }, { rootMargin: '1200px' }); io.observe(wed);
+  window.FEST = { get palace() { return palace; } };
 })();
